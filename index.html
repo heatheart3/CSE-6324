@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Failure Attribution in LLM Multi-Agent Systems: A Literature Survey</title>
+<meta name="description" content="A resource site for failure detection and attribution in LLM multi-agent systems: papers, benchmarks, tools, and open problems. CSE 6324 Trustworthy AI project.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<nav class="nav" aria-label="Sections">
+  <div class="nav-inner">
+    <a class="brand" href="#top">Who<span>&amp;</span>Why: MAS Failure Attribution</a>
+    <ul>
+      <li><a href="#overview">Overview</a></li>
+      <li><a href="#framework">Framework</a></li>
+      <li><a href="#papers">Papers</a></li>
+      <li><a href="#compare">Comparison</a></li>
+      <li><a href="#evaluation">Evaluation</a></li>
+      <li><a href="#resources">Resources</a></li>
+      <li><a href="#open">Open problems</a></li>
+      <li><a href="#about">About</a></li>
+    </ul>
+  </div>
+</nav>
+
+<main id="top">
+
+<!-- ================= HERO ================= -->
+<header class="hero">
+  <div class="kicker">Trustworthy AI · AI Agent Safety · Literature survey</div>
+  <h1>Failure Attribution in LLM Multi-Agent Systems</h1>
+  <p class="lede">When a team of LLM agents fails a task, which agent caused it, and at which step?
+  This site collects and organizes the research on that question: how the problem was defined,
+  how people have tried to solve it, and why recent work has started to question the definition.</p>
+  <p class="meta">Yang Song · University of Texas at Arlington · CSE 6324, Fall 2026 · Last updated December 2026</p>
+
+  <div class="stats">
+    <div class="stat"><b>41–86.7%</b><span>task failure rates across six popular multi-agent frameworks (MAST)</span></div>
+    <div class="stat"><b>15</b><span>papers surveyed, 2025–2026</span></div>
+    <div class="stat"><b>~5–7%</b><span>step-level accuracy of LLM prompting on Who&amp;When hand-crafted logs</span></div>
+    <div class="stat"><b>14 / 29</b><span>GAIA cases whose single "correct" label is uncertain (DoVer re-annotation)</span></div>
+  </div>
+</header>
+
+<!-- ================= 4.1 OVERVIEW ================= -->
+<section id="overview">
+  <div class="kicker">1 · Topic overview</div>
+  <h2>What is failure attribution, and why does it matter?</h2>
+
+  <p class="section-intro">LLM-based multi-agent systems (MAS) split a task across several agents: an orchestrator, a
+  web surfer, a coder, a verifier, and so on. They often fail. MAST measured failure rates between 41% and 86.7%
+  across six popular frameworks. A failed run leaves a long log of messages and tool calls. Someone has to read
+  that log and work out what went wrong. <strong>Failure attribution</strong> automates that diagnosis: given a
+  failed trajectory, identify the <em>agent</em> responsible and the <em>decisive step</em> where the error entered.</p>
+
+  <h3>A worked example</h3>
+  <p class="muted small">Adapted from the AgenTracer case study (Zhang et al., ICLR 2026, Fig. 4).</p>
+  <div class="trace">
+    <ol>
+      <li class="root"><span class="step">Step 2 · Web Surfer</span><span class="tag">ROOT CAUSE</span><br>
+        Downloads the sales report. The file is a 2021 archive.</li>
+      <li><span class="step">Step 6 · Coder</span><br>The analysis script crashes on a wrong column name.</li>
+      <li><span class="step">Step 7 · Manager</span><br>Supplies the right column name, and the script reruns.</li>
+      <li class="visible"><span class="step">Step 11 · File check</span><br>The log shows the file was last edited in 2021.
+        The final answer, "North", is wrong.</li>
+    </ol>
+    <div class="card soft">
+      <h3>Why this is hard</h3>
+      <p>The error enters at step 2 but only becomes visible at step 11, and every step in between looks
+      reasonable. Three judges reading the same log disagree:</p>
+      <ul>
+        <li><strong>Qwen3-8B</strong> blames step 6, the visible crash.</li>
+        <li><strong>Claude Sonnet 4</strong> blames the Manager's patch at step 7.</li>
+        <li><strong>AgenTracer-8B</strong> blames step 2, the labelled root cause.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>Why it matters for trustworthy AI</h3>
+  <div class="grid-3">
+    <div class="card"><h3>Accountability</h3><p>If no one can say which component caused a harmful or wrong output, no one can
+      be held responsible for fixing it. Attribution is the "who" behind auditing an agentic system.</p></div>
+    <div class="card"><h3>Recovery</h3><p>Rolling back, retrying, or repairing a run requires knowing <em>where</em> the
+      error entered. Attribution sits between <em>detection</em> (did something go wrong?) and
+      <em>recovery</em> (how do we fix it?).</p></div>
+    <div class="card"><h3>Improvement</h3><p>Attribution turns failure logs into training signal: which agent's
+      prompt, tool, or role should change. Several papers report that feeding attributions back into
+      the system improves task success.</p></div>
+  </div>
+
+  <h3>Scope of this survey</h3>
+  <div class="grid-2">
+    <div class="card soft">
+      <strong>In scope</strong>
+      <ul>
+        <li>Taxonomies of why LLM multi-agent systems fail</li>
+        <li>Agent-level and step-level attribution after a task has failed (post-hoc)</li>
+        <li>Benchmarks and labelling methods for attribution</li>
+        <li>Methods that verify attributions by intervening and re-running</li>
+        <li>Work that links attribution to recovery and debugging</li>
+      </ul>
+    </div>
+    <div class="card soft">
+      <strong>Out of scope</strong>
+      <ul>
+        <li>General hallucination detection for a single LLM call</li>
+        <li>Adversarial attacks on agents (prompt injection, memory poisoning), except as a cause of failure</li>
+        <li>Runtime guardrails that block actions without explaining failures</li>
+        <li>Classical software fault localization, except where adapted to agents (e.g., FAMAS)</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>How this site is organized</h3>
+  <p class="section-intro"><a href="#framework">Framework</a> gives the three-stage map used throughout.
+  <a href="#papers">Papers</a> lists the 15 surveyed papers; use the filters to view one stage or approach.
+  <a href="#compare">Comparison</a> and <a href="#evaluation">Evaluation</a> put approaches side by side.
+  <a href="#resources">Resources</a> lists code, datasets, benchmarks, and frameworks.
+  <a href="#open">Open problems</a> ends with research questions, including my own view. Paragraphs marked
+  <span class="view-label">Our view</span> are my interpretation, not claims from the papers.</p>
+</section>
+
+<!-- ================= FRAMEWORK ================= -->
+<section id="framework">
+  <div class="kicker">2 · Conceptual framework</div>
+  <h2>Three stages, one shifting assumption</h2>
+  <p class="section-intro">The literature reads as three stages. Stage 1 named the problem. Stage 2 accepted that
+  definition and tried to solve it more accurately or more cheaply. Stage 3 asked whether the definition itself is
+  right. The order is logical, not strictly chronological: StepFinder (stage 2) appeared after DoVer (stage 3).</p>
+
+  <div class="framework">
+    <div class="col">
+      <div class="stage-label s1">Stage 1</div>
+      <h3>Naming the problem</h3>
+      <p>What fails, and can we label who and when? Taxonomies and the first attribution benchmarks.</p>
+      <div class="chips"><span class="chip">MAST</span><span class="chip">Who&amp;When</span><span class="chip">TRAIL</span><span class="chip">AgentErrorBench</span></div>
+    </div>
+    <div class="col">
+      <div class="stage-label s2">Stage 2</div>
+      <h3>Solving it</h3>
+      <p>Assume one decisive (agent, step) per failure. Find it better or faster.</p>
+      <div class="chips"><span class="chip">Prompted reasoning: A2P, ECHO, RAFFLES</span><span class="chip">Trained tracers: AgenTracer, Aegis</span><span class="chip">Lightweight: StepFinder, FAMAS</span></div>
+    </div>
+    <div class="col">
+      <div class="stage-label s3">Stage 3</div>
+      <h3>Rethinking it</h3>
+      <p>Is there one right answer? Is the log enough? Verify by outcomes instead of labels.</p>
+      <div class="chips"><span class="chip">DoVer</span><span class="chip">MP-Bench</span><span class="chip">TraceElephant</span></div>
+    </div>
+  </div>
+
+  <h3>Four families of methods (stage 2)</h3>
+  <div class="grid-2">
+    <div class="card">
+      <h3>A · Prompted LLM judges</h3>
+      <p><strong>Idea:</strong> give a strong LLM the log and a structured reasoning procedure.
+      Who&amp;When's All-at-Once / Step-by-Step / Binary Search, A2P's abduct–act–predict scaffold, ECHO's
+      hierarchical context with analyst voting, RAFFLES's judge–evaluator loop.</p>
+      <p><strong>Strength:</strong> no training data, works on any framework. <strong>Limit:</strong> expensive on long logs,
+      and the "counterfactual" is imagined by the model, never executed.</p>
+    </div>
+    <div class="card">
+      <h3>B · Trained attributors with synthetic labels</h3>
+      <p><strong>Idea:</strong> human labels do not scale, so generate them by execution: counterfactual replay of failed runs
+      and fault injection into successful runs (AgenTracer, Aegis). Then train a small model.</p>
+      <p><strong>Strength:</strong> an 8B model can match or beat frontier models. <strong>Limit:</strong> labels only cover failures
+      a single fix repairs, which biases the data towards easy cases.</p>
+    </div>
+    <div class="card">
+      <h3>C · Lightweight, non-generative scoring</h3>
+      <p><strong>Idea:</strong> borrow from ML and software engineering. StepFinder embeds each step and scores it with a small
+      BiLSTM with attention. FAMAS replays the task several times and ranks actions with a spectrum-based suspiciousness formula.</p>
+      <p><strong>Strength:</strong> fast, cheap, interpretable scores. <strong>Limit:</strong> StepFinder predicts the step only, and FAMAS needs repeated runs.</p>
+    </div>
+    <div class="card">
+      <h3>D · Execution-verified attribution</h3>
+      <p><strong>Idea:</strong> treat an attribution as a hypothesis and test it. Edit the suspect step, replay from there, and judge
+      by whether the task now succeeds (DoVer). TraceElephant supplies replayable environments for this.</p>
+      <p><strong>Strength:</strong> evidence comes from outcomes, not from disputed labels. <strong>Limit:</strong> replay cost,
+      non-determinism, and many hypotheses stay inconclusive.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 4.2 PAPERS ================= -->
+<section id="papers">
+  <div class="kicker">3 · Research papers</div>
+  <h2>Surveyed papers</h2>
+  <p class="section-intro">Fifteen papers, ordered by stage. Venue is the peer-reviewed venue where one is known.
+  Otherwise the paper is marked as an arXiv preprint. Links go to the arXiv page, which offers a free PDF.</p>
+
+  <div class="filters" role="group" aria-label="Filter papers">
+    <button type="button" data-filter="all" aria-pressed="true">All (15)</button>
+    <button type="button" data-filter="stage1">Stage 1 · Naming</button>
+    <button type="button" data-filter="stage2">Stage 2 · Solving</button>
+    <button type="button" data-filter="stage3">Stage 3 · Rethinking</button>
+    <button type="button" data-filter="benchmark">Benchmarks &amp; datasets</button>
+    <button type="button" data-filter="survey">Survey</button>
+  </div>
+
+  <div id="paper-list">
+
+  <article class="paper" data-tags="stage1 benchmark">
+    <div class="paper-head"><h3>Why Do Multi-Agent LLM Systems Fail?</h3><span class="venue">NeurIPS 2025 (D&amp;B)</span></div>
+    <div class="authors">Mert Cemri, Melissa Z. Pan, Shuyi Yang, Lakshya A. Agrawal, Bhavya Chopra, Rishabh Tiwari, Kurt Keutzer, Aditya Parameswaran, Dan Klein, Kannan Ramchandran, Matei Zaharia, Joseph E. Gonzalez, Ion Stoica</div>
+    <p>Introduces MAST, the first empirically grounded taxonomy of multi-agent failures: 14 failure modes in three categories
+    (system design issues, inter-agent misalignment, task verification), derived by grounded theory with expert agreement of κ = 0.88.
+    It releases MAST-Data, 1,600+ annotated traces from 7 frameworks, plus an LLM-as-a-judge annotator.
+    Failure rates of 41–86.7% across popular frameworks show that failures are common. Many come from how the system is organized,
+    not only from the base model. The labels are per trace: they give the type of failure, not the responsible agent or step.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2503.13657">arXiv / PDF</a><a href="https://github.com/multi-agent-systems-failure-taxonomy/MAST">Code</a><a href="https://huggingface.co/datasets/mcemri/MAST-Data">MAST-Data</a></div>
+    <div class="chips"><span class="chip">taxonomy</span><span class="chip">dataset</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage1 benchmark">
+    <div class="paper-head"><h3>Which Agent Causes Task Failures and When? On Automated Failure Attribution of LLM Multi-Agent Systems</h3><span class="venue">ICML 2025 (Spotlight)</span></div>
+    <div class="authors">Shaokun Zhang, Ming Yin, Jieyu Zhang, Jiale Liu, Zhiguang Han, Jingyang Zhang, Beibin Li, Chi Wang, Huazheng Wang, Yiran Chen, Qingyun Wu</div>
+    <p>Defines automated failure attribution as a scorable task: given a failure log, output the responsible agent and the decisive
+    error step, meaning the earliest error whose correction would make the task succeed. It releases Who&amp;When, 184 hand-annotated failure logs
+    from 127 systems on GAIA and AssistantBench, split into algorithm-generated and hand-crafted subsets. It compares three prompting strategies:
+    All-at-Once, Step-by-Step, and Binary Search. Seeing the whole log helps find the agent, and reading step by step helps find the step,
+    but no method does both. On hand-crafted logs, step-level accuracy is barely above random.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2505.00212">arXiv / PDF</a><a href="https://github.com/mingyin1/Agents_Failure_Attribution">Code &amp; data</a></div>
+    <div class="chips"><span class="chip">problem definition</span><span class="chip">benchmark</span><span class="chip">prompting baselines</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage1 benchmark">
+    <div class="paper-head"><h3>TRAIL: Trace Reasoning and Agentic Issue Localization</h3><span class="venue">arXiv preprint, 2025</span></div>
+    <div class="authors">Darshan Deshpande, Varun Gangal, Hersh Mehta, Jitin Krishnan, Anand Kannappan, Rebecca Qian</div>
+    <p>Proposes a taxonomy of agentic errors (reasoning, execution, and planning) and a benchmark of 148 human-annotated execution traces
+    built from GAIA and SWE-Bench, covering single- and multi-agent systems. Errors are localized at the level of trace spans, similar to the
+    structured traces produced by observability tools. Frontier long-context models do poorly: the best, Gemini-2.5-Pro, reaches about
+    11% joint accuracy. This shows that reading long agent traces is a bottleneck in its own right.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2505.08638">arXiv / PDF</a><a href="https://huggingface.co/datasets/PatronusAI/TRAIL">Dataset</a></div>
+    <div class="chips"><span class="chip">taxonomy</span><span class="chip">benchmark</span><span class="chip">trace debugging</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage1 stage2 benchmark">
+    <div class="paper-head"><h3>Where LLM Agents Fail and How They Can Learn From Failures</h3><span class="venue">ICML 2026</span></div>
+    <div class="authors">Kunlun Zhu, Zijia Liu, Bingxuan Li, Muxin Tian, Yingxuan Yang, Jiaxun Zhang, Pengrui Han, Qipeng Xie, Fuyang Cui, Weijia Zhang, Xiaoteng Ma, Xiaodong Yu, Gowtham Ramesh, Jialian Wu, Zicheng Liu, Pan Lu, James Zou, Jiaxuan You</div>
+    <p>Introduces AgentErrorTaxonomy, which classifies failures by agent module: memory, reflection, planning, action, and system. It also introduces
+    AgentErrorBench, 200 annotated trajectories from ALFWorld, WebShop, and GAIA. Its AgentDebug framework isolates the root-cause
+    error and gives targeted corrective feedback, so the agent can retry. It reports gains in both attribution accuracy and downstream task success
+    over strong baselines. This makes it one of the few papers that link attribution directly to recovery, though its benchmark environments are mostly
+    single-agent.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2509.25370">arXiv / PDF</a><a href="https://github.com/ulab-uiuc/AgentDebug">Code</a></div>
+    <div class="chips"><span class="chip">taxonomy</span><span class="chip">benchmark</span><span class="chip">recovery</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage2 benchmark">
+    <div class="paper-head"><h3>AgenTracer: Who Is Inducing Failure in the LLM Agentic Systems?</h3><span class="venue">ICLR 2026</span></div>
+    <div class="authors">Guibin Zhang, Junhao Wang, Junjie Chen, Wangchunshu Zhou, Kun Wang, Shuicheng Yan</div>
+    <p>Argues that the bottleneck is training data and generates labels by execution instead of by hand. For failed runs, counterfactual replay
+    edits one step and reruns; for successful runs, fault injection corrupts one step. The resulting TracerTraj dataset has 2,476 labelled
+    trajectories from 6 frameworks and 7 benchmarks. Qwen3-8B is trained with multi-granular reinforcement learning
+    (reward for the right agent plus closeness to the right step). The resulting AgenTracer-8B matches or beats much larger proprietary
+    models on Who&amp;When, and its feedback improves MetaGPT and MaAS by 4.8–14.2%.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2509.03312">arXiv / PDF</a><a href="https://iclr.cc/virtual/2026/poster/10007726">ICLR page</a></div>
+    <div class="chips"><span class="chip">trained tracer</span><span class="chip">counterfactual replay</span><span class="chip">RL</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage2 benchmark">
+    <div class="paper-head"><h3>Aegis: Automated Error Generation and Attribution for Multi-Agent Systems</h3><span class="venue">ICLR 2026</span></div>
+    <div class="authors">Fanqi Kong, Ruijie Zhang, Huaxiao Yin, Guibin Zhang, Xiaofei Zhang, Ziang Chen, Zhaowei Zhang, Xiaoyuan Zhang, Song-Chun Zhu, Xue Feng</div>
+    <p>Builds a large attribution dataset by having an LLM "manipulator" inject context-aware errors into successful multi-agent trajectories,
+    so the faulty agent and error mode are known by construction. The dataset has 9,533 trajectories across diverse MAS architectures and task domains.
+    The authors compare three ways to learn from it: supervised fine-tuning, reinforcement learning, and contrastive learning.
+    Training on Aegis improves attribution both in-domain (Aegis-Bench) and out-of-distribution on Who&amp;When. A key open question is whether
+    injected errors resemble naturally occurring ones.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2509.14295">arXiv / PDF</a><a href="https://kfq20.github.io/AEGIS-Website/">Project site</a></div>
+    <div class="chips"><span class="chip">fault injection</span><span class="chip">dataset</span><span class="chip">training</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage2">
+    <div class="paper-head"><h3>Abduct, Act, Predict: Scaffolding Causal Inference for Automated Failure Attribution in Multi-Agent Systems</h3><span class="venue">arXiv preprint, 2025</span></div>
+    <div class="authors">Alva West, Yixuan Weng, Minjun Zhu, Zhen Lin, Zhiyuan Ning, Yue Zhang</div>
+    <p>Reframes attribution from pattern recognition into structured causal reasoning, carried out in a single prompt. For a candidate step, the model
+    <em>abducts</em> the hidden cause of the action, defines a minimal corrective <em>act</em>, and <em>predicts</em> whether the corrected trajectory
+    would succeed. On Who&amp;When it reports 47.46% step-level accuracy on the algorithm-generated subset, against a 16.67% baseline, and 29.31% on the
+    hand-crafted subset. The counterfactual is simulated by the model, not executed, so it remains a hypothesis.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2509.10401">arXiv / PDF</a><a href="https://github.com/ResearAI/A2P">Code</a></div>
+    <div class="chips"><span class="chip">prompting</span><span class="chip">counterfactual reasoning</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage2">
+    <div class="paper-head"><h3>Where Did It All Go Wrong? A Hierarchical Look into Multi-Agent Error Attribution (ECHO)</h3><span class="venue">arXiv preprint, 2025</span></div>
+    <div class="authors">Adi Banerjee, Anirudh Nair, Tarik Borogovac</div>
+    <p>ECHO targets the long-context problem in attribution. It builds a hierarchical, layered summary of the log, from full content down to milestones,
+    with modules for handoffs, decisions, and errors. Several independent "objective analyst" LLMs each produce an attribution with a
+    confidence score, and the final answer is a confidence-weighted consensus vote. The authors report gains over Who&amp;When baselines, especially for
+    subtle reasoning errors and complex inter-agent dependencies.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2510.04886">arXiv / PDF</a></div>
+    <div class="chips"><span class="chip">prompting</span><span class="chip">ensemble / voting</span><span class="chip">context compression</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage2">
+    <div class="paper-head"><h3>RAFFLES: Reasoning-based Attribution of Faults for LLM Systems</h3><span class="venue">EACL 2026</span></div>
+    <div class="authors">Chenyang Zhu, Spencer Hong, Jingyu Wu, Kushal Chawla, Charlotte Tang, Youbing Yin, Nathan Wolfe, Erin Babinsky, Daben Liu</div>
+    <p>An iterative offline evaluation architecture. A central Judge proposes a candidate fault, and specialized Evaluators check it against explicit criteria for a
+    "decisive fault". Their feedback goes back to the Judge until the answer stabilizes. With Claude Sonnet 4 it reports step-level accuracy rising from a previous best of
+    38.10% to 51.59% on the Who&amp;When algorithm-generated subset, and from 18.20% to 27.59% on the hand-crafted subset. It shows that structured
+    multi-pass reasoning helps, at the cost of several LLM calls per trace.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2509.06822">arXiv / PDF</a></div>
+    <div class="chips"><span class="chip">prompting</span><span class="chip">iterative judge</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage2">
+    <div class="paper-head"><h3>Who is Introducing the Failure? Automatically Attributing Failures of Multi-Agent Systems via Spectrum Analysis (FAMAS)</h3><span class="venue">arXiv preprint, 2025</span></div>
+    <div class="authors">Yu Ge et al. (Nanjing University and collaborators)</div>
+    <p>Brings spectrum-based fault localization from software engineering to multi-agent systems. The key observation is that the failure-inducing action
+    and its resulting states tend to recur across repeated runs of the same failed task. FAMAS replays the task several times, uses an LLM to extract
+    agent–action–state triples, clusters them, and ranks actions with a suspiciousness formula. It is an example of using classical debugging ideas
+    instead of a single LLM verdict.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2509.13782">arXiv / PDF</a></div>
+    <div class="chips"><span class="chip">software engineering</span><span class="chip">spectrum analysis</span><span class="chip">repeated runs</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage2">
+    <div class="paper-head"><h3>StepFinder: A Temporal Semantic Framework for Failure Attribution in Multi-Agent Systems</h3><span class="venue">KDD 2026</span></div>
+    <div class="authors">Taiyu Zhu, Yifan Wu, Weilin Jin, Ying Li, Gang Huang</div>
+    <p>Takes the opposite route from LLM reasoning: an embedding model encodes each step and its agent, and a small BiLSTM with attention gives every
+    step an error score. The top-scoring step is the prediction. No text is generated, so inference takes 0.61 s per trace, 79% less than the fastest LLM
+    method on algorithm-generated logs. Step-level accuracy is 29.6% (algorithm-generated) and 23.0% (hand-crafted), well above prompting GPT-4o.
+    It predicts the step only, with no agent-level result, and keeps the single-faulty-step assumption.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2606.03467">arXiv / PDF</a><a href="https://github.com/taiyu-zhu/StepFinder">Code</a></div>
+    <div class="chips"><span class="chip">lightweight</span><span class="chip">supervised</span><span class="chip">sequence model</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage3">
+    <div class="paper-head"><h3>DoVer: Intervention-Driven Auto Debugging for LLM Multi-Agent Systems</h3><span class="venue">ICLR 2026</span></div>
+    <div class="authors">Ming Ma, Jue Zhang, Fangkai Yang, Yu Kang, Qingwei Lin, Saravan Rajmohan, Dongmei Zhang</div>
+    <p>Re-annotates Who&amp;When and finds the single label uncertain in 14 of 29 GAIA cases. GPT-5 reaches 53% step accuracy on the clear cases but 7% on the uncertain ones.
+    DoVer treats each attribution as a hypothesis. It segments the log into trials at each re-plan, proposes one suspect step per trial, edits the orchestrator's
+    instruction or plan there, and replays to judge by outcome. On Magentic-One it flips 18–28% of failed trials to success, and on GSMPlus with AG2
+    it recovers 49%. Several different fixes can repair the same failure, so one labelled step cannot be the whole answer.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2512.06749">arXiv / PDF</a><a href="https://aka.ms/DoVer">Project &amp; code</a></div>
+    <div class="chips"><span class="chip">intervention</span><span class="chip">outcome-based evaluation</span><span class="chip">label critique</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage3 benchmark">
+    <div class="paper-head"><h3>Rethinking Failure Attribution in Multi-Agent Systems: A Multi-Perspective Benchmark and Evaluation</h3><span class="venue">ICML 2026</span></div>
+    <div class="authors">Yeonjun In, Mehrab Tanjim, Jayakumar Subramanian, Sungchul Kim, Uttaran Bhattacharya, Wonjoong Kim, Sangwu Park, Somdeb Sarkhel, Chanyoung Park</div>
+    <p>Argues that MAS failures often admit several plausible attributions because of inter-agent dependencies and ambiguous trajectories.
+    It introduces MP-Bench, the first benchmark for multi-perspective attribution. Human step-level annotations from several annotators are kept rather than
+    collapsed to one label, and the evaluation protocol rewards ranking defensible causes. Under this protocol, the authors report that
+    the earlier conclusion that "LLMs are bad at attribution" is largely an artifact of single-label benchmark design.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2603.25001">arXiv / PDF</a><a href="https://github.com/yeonjun-in/MP-Bench">Code</a><a href="https://huggingface.co/datasets/Yeonjun/MP-Bench">Dataset</a></div>
+    <div class="chips"><span class="chip">benchmark</span><span class="chip">multi-label</span><span class="chip">evaluation protocol</span></div>
+  </article>
+
+  <article class="paper" data-tags="stage3 benchmark">
+    <div class="paper-head"><h3>Seeing the Whole Elephant: A Benchmark for Failure Attribution in LLM-based Multi-Agent Systems</h3><span class="venue">ACL 2026</span></div>
+    <div class="authors">Mengzhuo Chen, Junjie Wang, Fangwen Mu, Yawen Wang, Zhe Liu, Huanxiang Feng, Qing Wang</div>
+    <p>Questions the input to attribution rather than the label. In at least 21% of Who&amp;When cases, developers cannot reliably attribute the failure from
+    output-only logs. The paper introduces TraceElephant: 220 failure traces from three agentic systems, each with full execution data and a replayable
+    environment for controlled re-execution and counterfactual probing. Full traces substantially improve accuracy, and step-level attribution is more sensitive
+    to missing information than agent-level attribution.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2604.22708">arXiv / PDF</a><a href="https://aclanthology.org/2026.acl-long.912/">ACL Anthology</a></div>
+    <div class="chips"><span class="chip">benchmark</span><span class="chip">observability</span><span class="chip">replayable</span></div>
+  </article>
+
+  <article class="paper" data-tags="survey">
+    <div class="paper-head"><h3>Beyond Individual Intelligence: Surveying Collaboration, Failure Attribution, and Self-Evolution in LLM-based Multi-Agent Systems</h3><span class="venue">arXiv preprint, 2026</span></div>
+    <div class="authors">Shihao Qi et al.</div>
+    <p>A broad survey that places failure attribution inside a four-stage "LIFE" progression: laying capability foundations, integrating agents through
+    collaboration, finding faults through attribution, and evolving through self-improvement. It argues that tighter coordination makes errors propagate
+    across agents and rounds, and that collaboration patterns constrain what attribution can detect. It proposes a closed-loop agenda in which diagnosed
+    failures drive system refinement. Useful as a wider map around the narrower question surveyed here.</p>
+    <div class="links"><a href="https://arxiv.org/abs/2605.14892">arXiv / PDF</a></div>
+    <div class="chips"><span class="chip">survey</span></div>
+  </article>
+
+  </div>
+
+  <div class="note"><strong>Excluded on purpose:</strong> <em>GraphTracer</em> (arXiv 2510.10581) is often cited in this area, but the authors
+  withdrew it in December 2025 because of a methodology error that affects its main results.</div>
+</section>
+
+<!-- ================= COMPARISON ================= -->
+<section id="compare">
+  <div class="kicker">4 · Comparison</div>
+  <h2>Representative approaches side by side</h2>
+  <p class="section-intro">What each approach needs, what it outputs, and the assumption it rests on. "Re-execution" means the method
+  reruns the multi-agent system, rather than only reading the log.</p>
+
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Approach</th><th>Family</th><th>Training</th><th>Re-execution</th><th>Output</th><th>Key assumption</th></tr></thead>
+    <tbody>
+      <tr><td>Who&amp;When baselines</td><td>Prompted judge</td><td class="no">No</td><td class="no">No</td><td>Agent + step</td><td>One decisive step; the log is sufficient</td></tr>
+      <tr><td>A2P</td><td>Prompted judge</td><td class="no">No</td><td class="no">No (simulated)</td><td>Agent + step</td><td>The model can simulate the counterfactual correctly</td></tr>
+      <tr><td>ECHO</td><td>Prompted judge, ensemble</td><td class="no">No</td><td class="no">No</td><td>Agent + step + confidence</td><td>Analyst agreement signals correctness</td></tr>
+      <tr><td>RAFFLES</td><td>Iterative judge</td><td class="no">No</td><td class="no">No</td><td>Agent + step</td><td>Explicit decisive-fault criteria can be checked from text</td></tr>
+      <tr><td>AgenTracer</td><td>Trained tracer</td><td class="yes">RL on synthetic labels</td><td>For labelling only</td><td>Agent + step</td><td>Failures are repairable by a single fix</td></tr>
+      <tr><td>Aegis</td><td>Trained tracer</td><td class="yes">SFT / RL / contrastive</td><td>For data generation</td><td>Agent + error mode</td><td>Injected errors resemble natural ones</td></tr>
+      <tr><td>StepFinder</td><td>Lightweight scorer</td><td class="yes">Supervised</td><td class="no">No</td><td>Step only</td><td>One faulty step; step semantics suffice</td></tr>
+      <tr><td>FAMAS</td><td>Spectrum analysis</td><td class="no">No</td><td class="yes">Yes, repeated runs</td><td>Ranked actions</td><td>Faulty actions recur across reruns</td></tr>
+      <tr><td>AgentDebug</td><td>Judge + feedback</td><td>Optional (4B model)</td><td class="yes">Yes, retry after feedback</td><td>Module-level error + fix</td><td>Fixing the root cause enables recovery</td></tr>
+      <tr><td>DoVer</td><td>Intervention</td><td class="no">No</td><td class="yes">Yes, replay ×3</td><td>Validated hypotheses</td><td>Several valid causes may exist; outcomes are ground truth</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Reported step-level accuracy on Who&amp;When</h3>
+  <p class="section-intro">Numbers are as reported in each paper. Settings differ (base model, whether the ground-truth answer is given, subset splits),
+  so treat cross-row comparisons as rough, not as a leaderboard.</p>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th>Method (paper)</th><th>Setting</th><th>Algorithm-generated</th><th>Hand-crafted</th></tr></thead>
+    <tbody>
+      <tr><td>Random (Who&amp;When)</td><td>—</td><td class="num">19.1</td><td class="num">4.2</td></tr>
+      <tr><td>All-at-Once (Who&amp;When)</td><td>GPT-4o, with answer</td><td class="num">12.5</td><td class="num">5.3</td></tr>
+      <tr><td>Step-by-Step (Who&amp;When)</td><td>GPT-4o, with answer</td><td class="num">25.5</td><td class="num">7.0</td></tr>
+      <tr><td>Binary Search (Who&amp;When)</td><td>GPT-4o, with answer</td><td class="num">24.0</td><td class="num">6.9</td></tr>
+      <tr><td>Claude Sonnet 4 (AgenTracer Table 1)</td><td>No answer</td><td class="num">38.8</td><td class="num">19.0</td></tr>
+      <tr><td>AgenTracer-8B</td><td>No answer</td><td class="num">37.3</td><td class="num">20.7</td></tr>
+      <tr><td>StepFinder</td><td>Trained scorer</td><td class="num">29.6</td><td class="num">23.0</td></tr>
+      <tr><td>A2P</td><td>Prompted</td><td class="num">47.46</td><td class="num">29.31</td></tr>
+      <tr><td>RAFFLES</td><td>Claude Sonnet 4</td><td class="num">51.59</td><td class="num">27.59</td></tr>
+    </tbody>
+    <caption>Accuracy in %. Sources: Who&amp;When Table 1; AgenTracer Table 1; StepFinder Table 2; A2P and RAFFLES abstracts.</caption>
+  </table>
+  </div>
+
+  <div class="note"><span class="view-label">Our view</span><br>Two patterns stand out. First, every method loses accuracy on the hand-crafted subset, whose logs are longer and come from Magentic-One;
+  most lose 40% or more of it. Second, no method passes about 30% there, while results on the algorithm-generated subset spread from 12% to over 50%. This suggests that better reasoning alone is not closing the gap, which leads to stage 3.</div>
+</section>
+
+<!-- ================= EVALUATION ================= -->
+<section id="evaluation">
+  <div class="kicker">5 · How approaches are evaluated</div>
+  <h2>Evaluation practice and its pitfalls</h2>
+  <div class="grid-2">
+    <div class="card">
+      <h3>Label-matching metrics</h3>
+      <ul>
+        <li><strong>Agent-level accuracy:</strong> does the predicted agent match the labelled one?</li>
+        <li><strong>Step-level accuracy:</strong> exact match on the decisive step. Some papers also report tolerance windows (±k steps).</li>
+        <li><strong>With vs. without ground truth:</strong> Who&amp;When reports both, because knowing the correct final answer helps the judge.</li>
+        <li><strong>Multi-perspective ranking:</strong> MP-Bench scores a ranked list of candidate causes against several annotations.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Outcome-based metrics</h3>
+      <ul>
+        <li><strong>Flip rate:</strong> the fraction of failed runs that succeed after intervening at the attributed step (DoVer).</li>
+        <li><strong>Hypothesis validation:</strong> validated / refuted / inconclusive, including checks that agents actually followed the edit (DoVer).</li>
+        <li><strong>Downstream gain:</strong> task-success improvement when attributions are fed back as guidance (AgenTracer, AgentDebug).</li>
+        <li><strong>Cost:</strong> latency and LLM calls per trace (StepFinder, RAFFLES).</li>
+      </ul>
+    </div>
+  </div>
+  <div class="note"><strong>Pitfall:</strong> label-matching metrics are only as good as the labels. DoVer finds about half of the GAIA labels uncertain,
+  and TraceElephant finds that at least 21% of cases cannot be reliably attributed from output-only logs. Low accuracy on those cases may reflect the benchmark,
+  not the method.</div>
+</section>
+
+<!-- ================= 4.3 RESOURCES ================= -->
+<section id="resources">
+  <div class="kicker">6 · Software and other resources</div>
+  <h2>Datasets, benchmarks, code, and frameworks</h2>
+
+  <h3>Attribution benchmarks and datasets</h3>
+  <div class="res"><div><a class="name" href="https://github.com/mingyin1/Agents_Failure_Attribution">Who&amp;When</a><span class="type">Benchmark · code</span></div>
+    <p>184 failure logs from 127 multi-agent systems on GAIA and AssistantBench, each labelled with one responsible agent and one decisive step.
+    It has an algorithm-generated subset (shorter, automatically built systems) and a hand-crafted subset (longer Magentic-One logs). The repository includes
+    the three prompting baselines. It is the de facto standard benchmark and the one almost every later paper reports on.</p></div>
+  <div class="res"><div><a class="name" href="https://huggingface.co/datasets/mcemri/MAST-Data">MAST-Data</a><span class="type">Dataset · annotator</span></div>
+    <p>1,600+ multi-agent traces from 7 frameworks (e.g., ChatDev, MetaGPT, AG2, Magentic-One), labelled with the 14 MAST failure modes.
+    The <a href="https://github.com/multi-agent-systems-failure-taxonomy/MAST">MAST repository</a> ships the LLM-as-a-judge annotator, so new traces can be
+    labelled with the same taxonomy. Labels are per trace (failure type), not per step.</p></div>
+  <div class="res"><div><a class="name" href="https://huggingface.co/datasets/PatronusAI/TRAIL">TRAIL</a><span class="type">Benchmark</span></div>
+    <p>148 annotated traces from GAIA and SWE-Bench agents, with span-level error labels across reasoning, execution, and planning categories.
+    Errors are localized to spans of structured traces, which is close to what production observability tools record.
+    It is gated on Hugging Face and intended for evaluation only, not for training.</p></div>
+  <div class="res"><div><a class="name" href="https://github.com/yeonjun-in/MP-Bench">MP-Bench</a><span class="type">Benchmark · dataset</span></div>
+    <p>A multi-perspective attribution benchmark: several annotators' step-level judgments are kept, with LLM-summarized disagreements, instead of one label.
+    It comes with an evaluation protocol that scores ranked candidate causes. Use it to test whether a method finds <em>a</em> defensible cause rather than <em>the</em> labelled one.
+    The data is mirrored on <a href="https://huggingface.co/datasets/Yeonjun/MP-Bench">Hugging Face</a>.</p></div>
+  <div class="res"><div><a class="name" href="https://aclanthology.org/2026.acl-long.912/">TraceElephant</a><span class="type">Benchmark</span></div>
+    <p>220 failure traces from three agentic systems with full execution data (not just outputs) and a replayable environment.
+    It supports counterfactual probing and controlled re-execution, which suits intervention-based methods such as DoVer.</p></div>
+  <div class="res"><div><a class="name" href="https://kfq20.github.io/AEGIS-Website/">Aegis / Aegis-Bench</a><span class="type">Dataset · models · benchmark</span></div>
+    <p>9,533 trajectories with injected, labelled errors (faulty agent and error mode) across several MAS architectures, plus trained models and an evaluation suite.
+    It is the largest training set for attribution, and useful for SFT, RL, or contrastive training of attribution models.</p></div>
+  <div class="res"><div><a class="name" href="https://github.com/ulab-uiuc/AgentDebug">AgentErrorBench / AgentDebug</a><span class="type">Benchmark · code</span></div>
+    <p>200 expert-annotated trajectories from ALFWorld, WebShop, and GAIA, labelled with module-level errors (memory, reflection, planning, action, system).
+    The repository contains the AgentDebug framework, which turns attributions into corrective feedback for recovery.</p></div>
+
+  <h3>Reference implementations</h3>
+  <div class="res"><div><a class="name" href="https://aka.ms/DoVer">DoVer</a><span class="type">Code</span></div>
+    <p>Intervention-driven debugging for Magentic-One and AG2. Its pipeline covers trial segmentation, hypothesis generation, intervention on orchestrator messages,
+    and replay with outcome checks. It is the main open implementation of outcome-based attribution.</p></div>
+  <div class="res"><div><a class="name" href="https://github.com/taiyu-zhu/StepFinder">StepFinder</a><span class="type">Code</span></div>
+    <p>Embedding plus a BiLSTM-attention step scorer trained on Who&amp;When-style trajectories. It is a fast, cheap baseline for step-level attribution
+    when LLM inference cost matters.</p></div>
+  <div class="res"><div><a class="name" href="https://github.com/ResearAI/A2P">A2P</a><span class="type">Code</span></div>
+    <p>Prompt templates and evaluation scripts for the Abduct–Act–Predict causal scaffold on Who&amp;When. It needs no training, so it is easy to run
+    with any API model.</p></div>
+
+  <h3>Multi-agent frameworks and task benchmarks used in the literature</h3>
+  <div class="res"><div><a class="name" href="https://github.com/ag2ai/ag2">AG2</a><span class="type">Framework</span></div>
+    <p>An open-source multi-agent conversation framework, the community continuation of AutoGen 0.2. Who&amp;When's algorithm-generated systems and DoVer's GSMPlus experiments are built on it.
+    It provides group chat, tool use, and logging hooks, which makes it convenient for collecting attribution traces.</p></div>
+  <div class="res"><div><a class="name" href="https://github.com/microsoft/autogen">Magentic-One (Microsoft AutoGen)</a><span class="type">Framework</span></div>
+    <p>A generalist multi-agent system with an Orchestrator that plans and re-plans across WebSurfer, FileSurfer, Coder, and ComputerTerminal agents.
+    Its long, re-planning logs form Who&amp;When's hard hand-crafted subset and are DoVer's main testbed.</p></div>
+  <div class="res"><div><a class="name" href="https://github.com/FoundationAgents/MetaGPT">MetaGPT</a> / <a class="name" href="https://github.com/OpenBMB/ChatDev">ChatDev</a><span class="type">Frameworks</span></div>
+    <p>Role-playing software-development multi-agent systems (product manager, architect, engineer, reviewer). Both appear in MAST's failure study,
+    and AgenTracer uses MetaGPT to show that attribution feedback improves downstream performance.</p></div>
+  <div class="res"><div><a class="name" href="https://huggingface.co/gaia-benchmark">GAIA</a> / <a class="name" href="https://assistantbench.github.io/">AssistantBench</a><span class="type">Task benchmarks</span></div>
+    <p>Real-world web and tool-use tasks with short, verifiable answers. Failed runs on these tasks are the raw material for Who&amp;When, TRAIL, and DoVer.
+    Because answers are verifiable, failure is unambiguous even when its cause is not.</p></div>
+
+  <h3>Tracing and observability</h3>
+  <div class="res"><div><a class="name" href="https://opentelemetry.io/docs/specs/semconv/gen-ai/">OpenTelemetry GenAI semantic conventions</a><span class="type">Standard</span></div>
+    <p>A vendor-neutral schema for recording LLM calls, agent steps, and tool invocations as spans. TraceElephant shows that attribution needs richer traces than
+    final messages, and standard spans are the practical way to capture them.</p></div>
+  <div class="res"><div><a class="name" href="https://github.com/Arize-ai/phoenix">Arize Phoenix</a> / <a class="name" href="https://github.com/langfuse/langfuse">Langfuse</a><span class="type">Open-source tools</span></div>
+    <p>Open-source LLM observability platforms that collect and visualize agent traces, support LLM-as-a-judge evaluations, and export datasets.
+    They are a convenient way to collect the full execution traces that attribution methods and benchmarks assume.</p></div>
+
+  <h3>Reading lists</h3>
+  <div class="res"><div><a class="name" href="https://github.com/mira-ai-lab/awesome-mas-life">awesome-mas-life</a><span class="type">Curated list</span></div>
+    <p>The paper list that accompanies the LIFE survey. It covers multi-agent collaboration, failure attribution, and self-evolution, and is useful for papers
+    beyond the 15 covered here.</p></div>
+</section>
+
+<!-- ================= OPEN PROBLEMS ================= -->
+<section id="open">
+  <div class="kicker">7 · Strengths, limitations, open problems</div>
+  <h2>Critical assessment</h2>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3>What the field has achieved</h3>
+      <ul>
+        <li>A shared vocabulary (MAST) and a scorable task definition (Who&amp;When).</li>
+        <li>Scalable labelling by execution, through counterfactual replay and fault injection, which removes the human-labelling bottleneck.</li>
+        <li>Evidence that small task-specific models (AgenTracer-8B, StepFinder) can match or beat frontier LLMs.</li>
+        <li>A move from "which label?" to "which fix works?" (DoVer), and from one answer to several (MP-Bench).</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Shared limitations</h3>
+      <ul>
+        <li><strong>Single-cause assumption:</strong> most methods and benchmarks assume one decisive step per failure.</li>
+        <li><strong>Label noise exactly where it matters:</strong> the hard cases have the least reliable labels.</li>
+        <li><strong>Selection bias in synthetic labels:</strong> replay keeps only failures that one fix repairs.</li>
+        <li><strong>Post-hoc only:</strong> nearly all work runs after the task has failed, not during execution.</li>
+        <li><strong>Narrow testbeds:</strong> GAIA/AssistantBench on a few frameworks dominate.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>My entry point: not all failures are equally hard</h3>
+  <div class="card view">
+    <span class="view-label">Our view</span>
+    <p>After reading these traces, I see two kinds of failure that benchmarks average together.</p>
+    <div class="grid-2">
+      <div><strong>Single-point failure</strong><br>One agent makes one identifiable mistake. Example: the Web Surfer downloads an outdated file. The location is clear,
+        and one fix repairs the run.</div>
+      <div><strong>Distributed (ambiguous) failure</strong><br>Responsibility is spread across agents. Example: a manager issues a partly wrong instruction, and the worker
+        sees it cannot be done as stated and reports an arbitrary result. No single step is <em>the</em> error. This matches DoVer's case at steps 53–55 and MAST's
+        "inter-agent misalignment" category.</div>
+    </div>
+    <p style="margin-top:12px">The numbers hint at the split: GPT-5 reaches 53% vs. 7% on DoVer's clear vs. uncertain cases, and Who&amp;When methods reach 12–26% vs. 5–7%
+    on algorithm-generated vs. hand-crafted logs. Averaging both kinds hides where the real difficulty is. DoVer bypasses labels and MP-Bench allows several answers.
+    The question I add is <em>what makes a failure hard to attribute in the first place</em>.</p>
+  </div>
+
+  <h3>Open research questions</h3>
+  <div class="grid-2">
+    <div class="card">
+      <h3>1 · Split the evaluation</h3>
+      <p>Report single-point and distributed failures separately, so we can see which methods actually help on the hard kind.
+      This needs an operational criterion for "distributed", for example whether a single-step intervention can repair the run.</p>
+    </div>
+    <div class="card">
+      <h3>2 · Change the unit of attribution</h3>
+      <p>For distributed failures, the natural unit may be the <em>exchange</em> between two agents (instruction plus response), or a sub-graph of the
+      information flow, rather than one step.</p>
+    </div>
+    <div class="card">
+      <h3>3 · Measure progress without trusting labels</h3>
+      <p>Because the hard cases have the weakest labels, label accuracy cannot show improvement there. Outcome-based measures such as DoVer's flip rate, or
+      replayable environments such as TraceElephant's, are needed. Their cost and non-determinism are open problems.</p>
+    </div>
+    <div class="card">
+      <h3>4 · Connect attribution to recovery</h3>
+      <p>Rolling back and redoing one step fixes a single-point failure. A distributed failure will recur unless the way agents interact changes:
+      the protocol, role boundaries, or verification. How to learn such structural fixes is largely unexplored.</p>
+    </div>
+    <div class="card">
+      <h3>5 · From post-hoc to online</h3>
+      <p>Can attribution run during execution, catching the decisive step before the error propagates? This links attribution with runtime monitoring
+      and guardrails, at a cost and latency budget current methods do not meet.</p>
+    </div>
+    <div class="card">
+      <h3>6 · Attribution under adversaries</h3>
+      <p>Current benchmarks assume honest mistakes. When a failure is induced on purpose (a compromised tool, prompt injection, or a malicious agent), can
+      attribution still find the source, and can it itself be misled?</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= ABOUT ================= -->
+<section id="about">
+  <div class="kicker">8 · About this site</div>
+  <h2>About and AI-use disclosure</h2>
+  <div class="grid-2">
+    <div class="card soft">
+      <h3>Project</h3>
+      <p>Literature survey for CSE 6324 (Trustworthy AI), University of Texas at Arlington, Fall 2026.
+      Topic area: AI agent safety, specifically failure detection and attribution in LLM multi-agent systems.
+      The companion 25-minute presentation follows the same three-stage framework.</p>
+      <p class="small muted">Paper metadata (titles, authors, venues) was checked against arXiv abstract pages and venue listings in December 2026.
+      Numbers are as reported by the original papers.</p>
+    </div>
+    <div class="card soft">
+      <h3>Use of AI</h3>
+      <p><strong>Tool:</strong> Claude (Anthropic), used through Claude Code.</p>
+      <p><strong>Done by me:</strong> reading the papers, summarizing them, and organizing the survey content.</p>
+      <p><strong>Done by AI:</strong> building the structure of the slide deck and of this website.</p>
+      <p><strong>Revision:</strong> after the AI finished, I reviewed both and revised the details myself.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Failure Attribution in LLM Multi-Agent Systems · Literature survey by Yang Song · CSE 6324, UT Arlington, 2026.
+  Content is for educational use; all papers belong to their authors.
+</footer>
+
+</main>
+
+<script>
+  (function () {
+    var buttons = document.querySelectorAll('.filters button');
+    var papers = document.querySelectorAll('#paper-list .paper');
+    buttons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var f = btn.getAttribute('data-filter');
+        buttons.forEach(function (b) { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+        papers.forEach(function (p) {
+          var tags = (p.getAttribute('data-tags') || '').split(' ');
+          p.hidden = !(f === 'all' || tags.indexOf(f) !== -1);
+        });
+      });
+    });
+  })();
+</script>
+</body>
+</html>
